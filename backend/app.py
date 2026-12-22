@@ -9,6 +9,7 @@ import time
 
 from flask import Flask, jsonify, request
 from flask_sqlalchemy import SQLAlchemy
+from sqlalchemy.engine import URL
 from sqlalchemy import text
 
 
@@ -27,7 +28,10 @@ def build_database_url():
         password = os.getenv('DB_PASSWORD', '')
         name = os.getenv('DB_NAME', 'taskflow')
         port = os.getenv('DB_PORT', '5432')
-        return f'postgresql+psycopg://{user}:{password}@{host}:{port}/{name}'
+        return URL.create(
+            'postgresql+psycopg', username=user, password=password,
+            host=host, port=int(port), database=name,
+        ).render_as_string(hide_password=False)
     return 'sqlite:///taskflow_dev.db'
 
 
