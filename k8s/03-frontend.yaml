@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: yourdockerhubuser/taskflow-frontend:latest   # pulled from Docker Hub
+          image: huzaifa2105/taskflow-frontend:latest   # pulled from Docker Hub
           imagePullPolicy: Always
           ports:
             - containerPort: 80

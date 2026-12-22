@@ -32,12 +32,12 @@ spec:
       # initContainer: wait until PostgreSQL accepts connections before starting the API
       initContainers:
         - name: wait-for-database
-          image: yourdockerhubuser/taskflow-database:latest   # has pg_isready built in
+          image: huzaifa2105/taskflow-database:latest   # has pg_isready built in
           imagePullPolicy: Always
           command: ["sh", "-c", "until pg_isready -h database -p 5432; do echo waiting for database; sleep 2; done"]
       containers:
         - name: backend
-          image: yourdockerhubuser/taskflow-backend:latest    # pulled from Docker Hub
+          image: huzaifa2105/taskflow-backend:latest    # pulled from Docker Hub
           imagePullPolicy: Always
           ports:
             - containerPort: 5000
