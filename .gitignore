@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+frontend/dist/
+frontend/node_modules/
+selenium-tests/screenshots/
+selenium-tests/report.html
+selenium-tests/assets/

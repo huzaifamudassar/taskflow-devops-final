@@ -1,0 +1,186 @@
+# TaskFlow CI/CD pipeline (GitHub Actions)
+#
+#  build-frontend ─┐
+#                  ├─> test ─> docker-build-push ─> deploy-kubernetes
+#  build-backend  ─┘
+#
+# Required repository secrets (Settings -> Secrets and variables -> Actions):
+#   DOCKERHUB_USERNAME  - your Docker Hub username
+#   DOCKERHUB_TOKEN     - a Docker Hub access token (Account settings -> Personal access tokens)
+
+name: TaskFlow CI/CD
+
+# ---------------- Task B2: triggers ----------------
+on:
+  push:
+    branches: [main]            # every push / merged commit to main
+  pull_request:
+    branches: [main]            # every pull request that targets main
+  workflow_dispatch:            # "Run workflow" button for manual runs
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_PREFIX: ${{ secrets.DOCKERHUB_USERNAME }}/taskflow
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  # ================= STAGE 1: BUILD =================
+  build-frontend:
+    name: "1. Build - frontend"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Lint and build static site
+        working-directory: frontend
+        env:
+          APP_VERSION: ${{ github.sha }}
+        run: npm run build
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+  build-backend:
+    name: "1. Build - backend"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        working-directory: backend
+        run: pip install -r requirements-dev.txt
+      - name: Compile and import check
+        working-directory: backend
+        run: |
+          python -m compileall -q app.py wsgi.py
+          DATABASE_URL=sqlite:///:memory: python -c "import app; print('Backend imports OK')"
+
+  # ================= STAGE 2: AUTOMATED TESTS =================
+  test:
+    name: "2. Automated tests (unit + Selenium)"
+    runs-on: ubuntu-latest
+    needs: [build-frontend, build-backend]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Backend unit tests (pytest)
+        working-directory: backend
+        run: |
+          pip install -r requirements-dev.txt
+          python -m pytest tests -v --junitxml=unit-test-results.xml
+
+      - name: Start full stack with Docker Compose
+        run: |
+          docker compose up --build -d --wait
+          docker compose ps
+
+      - name: Selenium end-to-end tests
+        working-directory: selenium-tests
+        env:
+          APP_URL: http://localhost:8080
+        run: |
+          pip install -r requirements.txt
+          python -m pytest -v --html=report.html --self-contained-html
+
+      - name: Show container logs if something failed
+        if: failure()
+        run: docker compose logs
+
+      - name: Upload test reports and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            backend/unit-test-results.xml
+            selenium-tests/report.html
+            selenium-tests/screenshots/
+
+      - name: Stop stack
+        if: always()
+        run: docker compose down -v
+
+  # ================= STAGE 3: DOCKER BUILD + PUSH =================
+  docker-build-push:
+    name: "3. Docker build & push to Docker Hub"
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name != 'pull_request'     # PRs are built and tested, but never pushed
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+      - name: Log in to Docker Hub
+        run: echo "${{ secrets.DOCKERHUB_TOKEN }}" | docker login -u "${{ secrets.DOCKERHUB_USERNAME }}" --password-stdin
+      - name: Build images
+        run: |
+          docker build -t $IMAGE_PREFIX-frontend:$IMAGE_TAG -t $IMAGE_PREFIX-frontend:latest --build-arg APP_VERSION=$IMAGE_TAG ./frontend
+          docker build -t $IMAGE_PREFIX-backend:$IMAGE_TAG  -t $IMAGE_PREFIX-backend:latest  ./backend
+          docker build -t $IMAGE_PREFIX-database:$IMAGE_TAG -t $IMAGE_PREFIX-database:latest ./database
+      - name: Push images
+        run: |
+          for svc in frontend backend database; do
+            docker push $IMAGE_PREFIX-$svc:$IMAGE_TAG
+            docker push $IMAGE_PREFIX-$svc:latest
+          done
+
+  # ================= STAGE 4: DEPLOY TO KUBERNETES =================
+  # GitHub's cloud runner cannot reach the Kubernetes cluster on your laptop, so the
+  # pipeline deploys to a fresh "kind" (Kubernetes IN Docker) STAGING cluster inside
+  # the runner, pulls the images just pushed to Docker Hub, and smoke-tests them.
+  deploy-kubernetes:
+    name: "4. Deploy to Kubernetes (kind staging)"
+    runs-on: ubuntu-latest
+    needs: docker-build-push
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+      - name: Create kind Kubernetes cluster
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: taskflow-staging
+      - name: Point manifests at the images just pushed (commit SHA tag)
+        run: |
+          sed -i "s#yourdockerhubuser/taskflow-#${IMAGE_PREFIX}-#g" k8s/*.yaml
+          sed -i -E "s#(taskflow-(frontend|backend|database)):latest#\1:${IMAGE_TAG}#g" k8s/*.yaml
+          grep -h "image:" k8s/*.yaml
+      - name: kubectl apply
+        run: |
+          kubectl apply -f k8s/00-namespace.yaml
+          kubectl apply -f k8s/
+      - name: Wait for rollouts
+        run: |
+          kubectl -n taskflow rollout status deployment/database --timeout=180s
+          kubectl -n taskflow rollout status deployment/backend  --timeout=180s
+          kubectl -n taskflow rollout status deployment/frontend --timeout=180s
+          kubectl -n taskflow get pods,svc -o wide
+      - name: Smoke test (frontend -> backend -> database)
+        run: |
+          kubectl -n taskflow port-forward svc/frontend 8080:80 &
+          sleep 5
+          curl -fsS http://localhost:8080/ | grep -q TaskFlow
+          curl -fsS http://localhost:8080/api/health | tee health.json
+          grep -q '"database":"connected"' health.json
+          echo "Deployment verified"
+      - name: Debug info on failure
+        if: failure()
+        run: |
+          kubectl -n taskflow get all
+          kubectl -n taskflow describe pods
+          kubectl -n taskflow logs -l tier --all-containers --tail=50

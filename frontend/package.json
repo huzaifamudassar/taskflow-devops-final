@@ -1,0 +1,10 @@
+{
+  "name": "taskflow-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "TaskFlow static frontend (served by Nginx)",
+  "scripts": {
+    "lint": "node --check public/app.js && node --check build.js",
+    "build": "npm run lint && node build.js"
+  }
+}

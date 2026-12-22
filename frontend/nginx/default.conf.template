@@ -1,0 +1,34 @@
+# Nginx config for the TaskFlow frontend.
+# The official nginx image replaces ${BACKEND_URL} from the environment at
+# container start (envsubst on /etc/nginx/templates/*.template).
+server {
+    listen 80;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    # Static frontend files
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+
+    # Reverse proxy: browser -> frontend:/api/... -> backend:5000/api/...
+    # "backend" is the Docker Compose service name AND the Kubernetes Service name,
+    # so the same image works in both places (DNS-based service discovery).
+    location /api/ {
+        proxy_pass ${BACKEND_URL};
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 30s;
+    }
+
+    # Lightweight endpoint for Docker / Kubernetes health probes of the frontend itself
+    location = /nginx-health {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+}

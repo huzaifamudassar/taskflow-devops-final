@@ -1,0 +1,95 @@
+# ---------------- DATABASE TIER (PostgreSQL) ----------------
+# Secret: database credentials (base64-encoded by Kubernetes; not stored in the image)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: taskflow-db-secret
+  namespace: taskflow
+type: Opaque
+stringData:
+  POSTGRES_DB: taskflow
+  POSTGRES_USER: taskflow
+  POSTGRES_PASSWORD: taskflow_k8s_password   # change for anything beyond a lab
+---
+# PersistentVolumeClaim: asks the cluster for 1 GiB of storage that outlives the pod
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: taskflow-db-pvc
+  namespace: taskflow
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: database
+  namespace: taskflow
+  labels:
+    app: database
+    tier: database
+spec:
+  replicas: 1                       # one writer: PostgreSQL data must not be shared by 2 pods
+  strategy:
+    type: Recreate                  # stop old pod before new one starts (single RWO volume)
+  selector:
+    matchLabels:
+      app: database
+  template:
+    metadata:
+      labels:
+        app: database
+        tier: database
+    spec:
+      containers:
+        - name: database
+          image: yourdockerhubuser/taskflow-database:latest   # pulled from Docker Hub
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5432
+          envFrom:
+            - secretRef:
+                name: taskflow-db-secret
+          env:
+            - name: PGDATA                                  # sub-folder avoids "lost+found" issues
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: db-storage
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: 500m, memory: 512Mi }
+      volumes:
+        - name: db-storage
+          persistentVolumeClaim:
+            claimName: taskflow-db-pvc
+---
+# ClusterIP Service: stable internal DNS name "database" (only reachable inside the cluster)
+apiVersion: v1
+kind: Service
+metadata:
+  name: database
+  namespace: taskflow
+  labels:
+    app: database
+spec:
+  type: ClusterIP
+  selector:
+    app: database
+  ports:
+    - port: 5432
+      targetPort: 5432

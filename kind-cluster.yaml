@@ -1,0 +1,13 @@
+# OPTIONAL - only if you use "kind" (Kubernetes IN Docker) instead of Docker Desktop's
+# built-in Kubernetes.   kind create cluster --name taskflow --config kind-cluster.yaml
+# It maps NodePort 30080 of the kind node container to port 30080 on your computer.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      - containerPort: 30080
+        hostPort: 30080
+        listenAddress: "0.0.0.0"
+        protocol: TCP
+  - role: worker

@@ -1,0 +1,7 @@
+# All TaskFlow objects live in their own namespace (logical isolation)
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taskflow
+  labels:
+    app.kubernetes.io/part-of: taskflow

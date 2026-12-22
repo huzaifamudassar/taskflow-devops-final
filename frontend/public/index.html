@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TaskFlow | Task Management</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">DEVOPS FINAL LAB PROJECT</p>
+        <h1>TaskFlow</h1>
+        <p class="subtitle">A simple workspace to plan, track, and complete your work.</p>
+      </div>
+      <span id="system-status" class="status-pill status-checking"><span class="dot"></span> <span id="system-status-text">Checking backend…</span></span>
+    </header>
+
+    <nav class="tabs" aria-label="Sections">
+      <a href="#tasks" id="nav-tasks" class="tab active">Tasks</a>
+      <a href="#about" id="nav-about" class="tab">System info</a>
+    </nav>
+
+    <div id="tasks-view">
+      <section class="stats" aria-label="Task summary">
+        <article class="stat"><span>Total tasks</span><strong id="total-count">0</strong></article>
+        <article class="stat"><span>In progress</span><strong id="progress-count">0</strong></article>
+        <article class="stat"><span>Completed</span><strong id="completed-count">0</strong></article>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><div><h2>Create a task</h2><p>Add a task to your project list.</p></div></div>
+        <form id="task-form" novalidate>
+          <label for="task-title">Task title</label>
+          <div class="form-row">
+            <input id="task-title" name="title" placeholder="e.g. Prepare deployment report" maxlength="160">
+            <button id="add-button" type="submit">Add task</button>
+          </div>
+          <p id="message" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="panel-heading">
+          <div><h2>Your tasks</h2><p>Update the status or remove a task when it is no longer needed.</p></div>
+          <button id="refresh-button" class="secondary" type="button">Refresh</button>
+        </div>
+        <div id="task-list" class="task-list"><p class="empty">Loading tasks…</p></div>
+      </section>
+    </div>
+
+    <section id="about-view" class="panel" hidden>
+      <div class="panel-heading"><div><h2>System info</h2><p>Live data from <code>/api/health</code> (frontend &rarr; backend &rarr; database).</p></div></div>
+      <dl class="info">
+        <dt>Frontend</dt><dd>Nginx (static files + reverse proxy for <code>/api</code>)</dd>
+        <dt>Backend status</dt><dd id="info-backend">–</dd>
+        <dt>Database</dt><dd id="info-database">–</dd>
+        <dt>Database engine</dt><dd id="info-engine">–</dd>
+        <dt>Served by backend host / pod</dt><dd id="info-host">–</dd>
+      </dl>
+    </section>
+
+    <footer>TaskFlow · Nginx frontend + Flask API + PostgreSQL · Docker · Kubernetes · build <span id="app-version">__APP_VERSION__</span></footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

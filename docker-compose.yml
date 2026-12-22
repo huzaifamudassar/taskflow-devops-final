@@ -1,0 +1,71 @@
+# TaskFlow - 3-tier application with Docker Compose
+#   frontend (Nginx :80)  --/api-->  backend (Flask :5000)  -->  database (PostgreSQL :5432)
+# Start:  docker compose up --build -d
+# Open:   http://localhost:8080
+name: taskflow
+
+services:
+  database:
+    build: ./database
+    image: ${DOCKERHUB_USERNAME:-yourdockerhubuser}/taskflow-database:latest
+    container_name: taskflow-database
+    environment:
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskflow_dev_password}
+    volumes:
+      - db_data:/var/lib/postgresql/data        # named volume = data survives container removal
+    networks:
+      - taskflow_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskflow -d taskflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    # no "ports:" -> the database is NOT reachable from outside the Docker network
+
+  backend:
+    build: ./backend
+    image: ${DOCKERHUB_USERNAME:-yourdockerhubuser}/taskflow-backend:latest
+    container_name: taskflow-backend
+    environment:
+      DB_HOST: database                         # service name = DNS name on taskflow_net
+      DB_PORT: "5432"
+      DB_NAME: taskflow
+      DB_USER: taskflow
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-taskflow_dev_password}
+    depends_on:
+      database:
+        condition: service_healthy              # wait until PostgreSQL is ready
+    networks:
+      - taskflow_net
+    restart: unless-stopped
+    # no "ports:" -> only reachable through the frontend's /api proxy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        APP_VERSION: compose
+    image: ${DOCKERHUB_USERNAME:-yourdockerhubuser}/taskflow-frontend:latest
+    container_name: taskflow-frontend
+    environment:
+      BACKEND_URL: http://backend:5000
+    ports:
+      - "8080:80"                               # host:container -> http://localhost:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - taskflow_net
+    restart: unless-stopped
+
+networks:
+  taskflow_net:
+    name: taskflow_net
+    driver: bridge
+
+volumes:
+  db_data:
+    name: taskflow_db_data

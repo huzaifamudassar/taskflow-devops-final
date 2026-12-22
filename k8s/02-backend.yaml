@@ -1,0 +1,82 @@
+# ---------------- BACKEND TIER (Flask REST API) ----------------
+# ConfigMap: non-secret settings
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: taskflow-backend-config
+  namespace: taskflow
+data:
+  DB_HOST: database        # = name of the database Service (Kubernetes DNS)
+  DB_PORT: "5432"
+  DB_NAME: taskflow
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backend
+  namespace: taskflow
+  labels:
+    app: backend
+    tier: backend
+spec:
+  replicas: 2                       # 2 pods -> load-balanced by the backend Service
+  selector:
+    matchLabels:
+      app: backend
+  template:
+    metadata:
+      labels:
+        app: backend
+        tier: backend
+    spec:
+      # initContainer: wait until PostgreSQL accepts connections before starting the API
+      initContainers:
+        - name: wait-for-database
+          image: yourdockerhubuser/taskflow-database:latest   # has pg_isready built in
+          imagePullPolicy: Always
+          command: ["sh", "-c", "until pg_isready -h database -p 5432; do echo waiting for database; sleep 2; done"]
+      containers:
+        - name: backend
+          image: yourdockerhubuser/taskflow-backend:latest    # pulled from Docker Hub
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: taskflow-backend-config
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: { name: taskflow-db-secret, key: POSTGRES_USER }
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: taskflow-db-secret, key: POSTGRES_PASSWORD }
+          # readiness: only send traffic when the API AND the database answer
+          readinessProbe:
+            httpGet: { path: /api/health, port: 5000 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          # liveness: restart only if the process itself is stuck (not when the DB is down)
+          livenessProbe:
+            tcpSocket: { port: 5000 }
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+---
+# ClusterIP Service: internal name "backend" - the frontend's Nginx proxies /api here
+apiVersion: v1
+kind: Service
+metadata:
+  name: backend
+  namespace: taskflow
+  labels:
+    app: backend
+spec:
+  type: ClusterIP
+  selector:
+    app: backend
+  ports:
+    - port: 5000
+      targetPort: 5000
